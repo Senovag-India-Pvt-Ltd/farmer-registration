@@ -770,9 +770,9 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
     )
     public Page<FarmerDTO> getSortedFarmers(@Param("joinColumn") String joinColumn, @Param("searchText") String searchText, @Param("isActive") boolean isActive, Pageable pageable);
 
-    // Active farmers only, the same definition as the home page "registered farmers".
+    // Active farmers WITH a Fruits ID, the same definition as the home page "registered farmers".
     @Query(nativeQuery = true, value = "select COUNT(farmer_id) as total_farmer_count\n" +
-            "from farmer where active = 1;\n")
+            "from farmer where active = 1 AND NULLIF(LTRIM(RTRIM(fruits_id)), '') IS NOT NULL;\n")
     public List<Object[]> getFarmerCountDetails();
 
 //    @Query(nativeQuery = true,value = "select d.district_name, COUNT(f.farmer_id) as farmer_count\n" +
@@ -819,9 +819,10 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
                     PrimaryAddress pa ON pa.farmer_id = f.farmer_id AND pa.rn = 1
                 LEFT JOIN 
                     district d ON d.DISTRICT_ID = pa.DISTRICT_ID AND d.active = 1
-                WHERE 
+                WHERE
                     f.active = 1
-                GROUP BY 
+                    AND NULLIF(LTRIM(RTRIM(f.fruits_id)), '') IS NOT NULL
+                GROUP BY
                     d.district_name;
             """)
     public List<Object[]> getDistrictWiseCount();
@@ -860,9 +861,10 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
                     district d ON d.DISTRICT_ID = pa.DISTRICT_ID AND d.active = 1
                 LEFT JOIN 
                     taluk t ON t.TALUK_ID = pa.TALUK_ID AND t.active = 1
-                WHERE 
+                WHERE
                     f.active = 1 AND d.DISTRICT_ID = :districtId
-                GROUP BY 
+                    AND NULLIF(LTRIM(RTRIM(f.fruits_id)), '') IS NOT NULL
+                GROUP BY
                     t.taluk_name;
             """)
     public List<Object[]> getTalukWise(@Param("districtId") int districtId);
@@ -1025,12 +1027,13 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
   LEFT JOIN tsc_master tm
          ON tm.tsc_master_id = f.tsc_master_id
 
-  WHERE f.active = 1
+  WHERE f.active = 1 AND NULLIF(LTRIM(RTRIM(f.fruits_id)), '') IS NOT NULL
 
   AND (:districtId IS NULL OR pa.DISTRICT_ID =
   :districtId)
   AND (:talukId IS NULL OR pa.TALUK_ID =
   :talukId)
+  AND (:hobliId IS NULL OR pa.HOBLI_ID = :hobliId)
   AND (:villageId IS NULL OR pa.VILLAGE_ID =
   :villageId)
   AND (:tscMasterId IS NULL OR f.tsc_master_id
@@ -1046,6 +1049,7 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
           fa.farmer_id,
           fa.DISTRICT_ID,
           fa.TALUK_ID,
+          fa.HOBLI_ID,
           fa.VILLAGE_ID,
           ROW_NUMBER() OVER (PARTITION BY fa.farmer_id ORDER BY fa.DISTRICT_ID DESC) AS rn
       FROM farmer_address fa
@@ -1058,12 +1062,13 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
          ON pa.farmer_id = f.farmer_id
         AND pa.rn = 1
 
-  WHERE f.active = 1
+  WHERE f.active = 1 AND NULLIF(LTRIM(RTRIM(f.fruits_id)), '') IS NOT NULL
 
   AND (:districtId IS NULL OR pa.DISTRICT_ID =
   :districtId)
   AND (:talukId IS NULL OR pa.TALUK_ID =
   :talukId)
+  AND (:hobliId IS NULL OR pa.HOBLI_ID = :hobliId)
   AND (:villageId IS NULL OR pa.VILLAGE_ID =
   :villageId)
   AND (:tscMasterId IS NULL OR f.tsc_master_id
@@ -1076,6 +1081,7 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
     getPrimaryFarmerDetails(
             @Param("districtId") Long districtId,
             @Param("talukId") Long talukId,
+            @Param("hobliId") Long hobliId,
             @Param("villageId") Long villageId,
             @Param("tscMasterId") Long tscMasterId,
             @Param("casteId") Long casteId,
@@ -1272,7 +1278,10 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
             
             LEFT JOIN district dist
                 ON pa.district_id = dist.district_id AND dist.active = 1
-            WHERE f.active = 1;
+            -- /v1/dashboard/farmerDetails feed: only farmers WITH a FRUITS ID, so a dashboard
+            -- counting these rows matches the farmer count shown everywhere in e-Reshme.
+            WHERE f.active = 1
+              AND NULLIF(LTRIM(RTRIM(f.fruits_id)), '') IS NOT NULL;
             """, nativeQuery = true)
     List<Map<String, Object>> getFullFarmerDetails();
 }

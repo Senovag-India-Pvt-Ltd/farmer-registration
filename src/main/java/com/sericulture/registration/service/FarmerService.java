@@ -2729,6 +2729,7 @@ public class FarmerService {
 
     public ResponseEntity<?> primaryFarmerDetails(Long districtId,
                                                   Long talukId,
+                                                  Long hobliId,
                                                   Long villageId,
                                                   Long tscMasterId,
                                                   Long casteId,
@@ -2745,7 +2746,7 @@ public class FarmerService {
 
 
         Pageable pageable = PageRequest.of(pageNumber, pageSize);
-        Page<FarmerPrimaryDetailsProjection> applicablePage = farmerRepository.getPrimaryFarmerDetails(districtId, talukId, villageId, tscMasterId, casteId, pageable);
+        Page<FarmerPrimaryDetailsProjection> applicablePage = farmerRepository.getPrimaryFarmerDetails(districtId, talukId, (hobliId != null && hobliId == 0) ? null : hobliId, villageId, tscMasterId, casteId, pageable);
         List<FarmerPrimaryDetailsProjection> applicableList = applicablePage.getContent();
         long totalRecords = applicablePage.getTotalElements();
 
@@ -2799,6 +2800,7 @@ public class FarmerService {
 
     public FileInputStream farmerReport(Long districtId,
                                         Long talukId,
+                                        Long hobliId,
                                         Long villageId,
                                         Long tscMasterId,
                                         Long casteId,
@@ -2815,7 +2817,7 @@ public class FarmerService {
         casteId = (casteId == 0) ? null : casteId;
 
         Pageable pageable = Pageable.unpaged();
-        applicablePage = farmerRepository.getPrimaryFarmerDetails(districtId, talukId, villageId, tscMasterId, casteId, pageable);
+        applicablePage = farmerRepository.getPrimaryFarmerDetails(districtId, talukId, (hobliId != null && hobliId == 0) ? null : hobliId, villageId, tscMasterId, casteId, pageable);
         List<FarmerPrimaryDetailsProjection> applicableList = applicablePage.getContent();
         farmerResponse(primaryDetailsResponseList, applicableList, pageNumber, pageSize);
 

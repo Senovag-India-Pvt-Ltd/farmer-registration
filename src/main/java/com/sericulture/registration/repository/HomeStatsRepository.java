@@ -20,7 +20,9 @@ public interface HomeStatsRepository extends JpaRepository<Farmer, Long> {
 
     @Query(nativeQuery = true, value = """
         SELECT
-            (SELECT COUNT(*) FROM farmer WHERE active = 1)                                 AS farmers,
+            -- Registered farmers = active farmers WITH a Fruits ID (no Fruits ID = not counted anywhere).
+            (SELECT COUNT(*) FROM farmer WHERE active = 1
+                AND NULLIF(LTRIM(RTRIM(fruits_id)), '') IS NOT NULL)                        AS farmers,
             (SELECT COUNT(*) FROM reeler WHERE active = 1)                                 AS reelers,
             (SELECT COUNT(*) FROM trader_license WHERE active = 1)                         AS traders,
             (SELECT COUNT(*)
@@ -63,13 +65,14 @@ public interface HomeStatsRepository extends JpaRepository<Farmer, Long> {
     """)
     List<Map<String, Object>> getHomeStatsCounts();
 
-    // Farmer breakdown for the farmer list pages: one pass over farmer, no other tables.
-    // farmers = farmers_with_fruits + farmers_without_fruits + farmers_other_state
+    // Farmer count strip on the farmer list pages: one pass over farmer, no other tables.
+    // farmers = active farmers WITH a Fruits ID (the only farmer count shown anywhere);
+    // the without-Fruits / other-state figures are kept for API callers but not shown.
     @Query(nativeQuery = true, value = """
         SELECT
-            COUNT(*) AS farmers,
-            SUM(CASE WHEN ISNULL(is_other_state_farmer, 0) = 0 AND ISNULL(fruits_id, '') <> '' THEN 1 ELSE 0 END) AS farmers_with_fruits,
-            SUM(CASE WHEN ISNULL(is_other_state_farmer, 0) = 0 AND ISNULL(fruits_id, '') = '' THEN 1 ELSE 0 END) AS farmers_without_fruits,
+            SUM(CASE WHEN NULLIF(LTRIM(RTRIM(fruits_id)), '') IS NOT NULL THEN 1 ELSE 0 END) AS farmers,
+            SUM(CASE WHEN NULLIF(LTRIM(RTRIM(fruits_id)), '') IS NOT NULL THEN 1 ELSE 0 END) AS farmers_with_fruits,
+            SUM(CASE WHEN ISNULL(is_other_state_farmer, 0) = 0 AND NULLIF(LTRIM(RTRIM(fruits_id)), '') IS NULL THEN 1 ELSE 0 END) AS farmers_without_fruits,
             SUM(CASE WHEN ISNULL(is_other_state_farmer, 0) = 1 THEN 1 ELSE 0 END) AS farmers_other_state
         FROM farmer
         WHERE active = 1
