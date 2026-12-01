@@ -61,6 +61,10 @@ public class TraderLicenseService {
     @Autowired
     SerialCounterRepository serialCounterRepository;
 
+    /** SR-016: a licence number cannot be issued to a second, separate licence. */
+    @Autowired
+    com.sericulture.registration.service.tradermigration.TraderLicenseDuplicateGuard duplicateGuard;
+
 //    @Transactional
 //    public TraderLicenseResponse insertTraderLicenseDetails(TraderLicenseRequest traderLicenseRequest){
 //        TraderLicenseResponse traderLicenseResponse = new TraderLicenseResponse();
@@ -120,6 +124,14 @@ public TraderLicenseResponse insertTraderLicenseDetails(TraderLicenseRequest tra
     if (!traderLicenseList.isEmpty() && traderLicenseList.stream().anyMatch(TraderLicense::getActive)) {
         traderLicenseResponse.setError(true);
         traderLicenseResponse.setError_description("Trader License already exists");
+        return traderLicenseResponse;
+    }
+
+    // SR-016: the same licence number (any type / challan, ignoring case and spaces) must not be issued twice
+    String duplicate = duplicateGuard.checkNew(traderLicenseRequest.getTraderLicenseNumber());
+    if (duplicate != null) {
+        traderLicenseResponse.setError(true);
+        traderLicenseResponse.setError_description(duplicate);
         return traderLicenseResponse;
     }
 
@@ -521,6 +533,14 @@ public TraderLicenseResponse insertTraderLicenseDetails(TraderLicenseRequest tra
 */
         TraderLicense traderLicense = traderLicenseRepository.findByTraderLicenseIdAndActiveIn(traderLicenseRequest.getTraderLicenseId(), Set.of(true,false));
         if(Objects.nonNull(traderLicense)){
+            // SR-016: changing the licence number to one held by a different licence would create a duplicate
+            String duplicate = duplicateGuard.checkChange(traderLicense.getTraderLicenseNumber(), traderLicense.getArnNumber(),
+                    traderLicense.getTraderLicenseId(), traderLicenseRequest.getTraderLicenseNumber());
+            if (duplicate != null) {
+                traderLicenseResponse.setError(true);
+                traderLicenseResponse.setError_description(duplicate);
+                return traderLicenseResponse;
+            }
           //  traderLicense.setArnNumber(traderLicenseRequest.getArnNumber());
             traderLicense.setTraderTypeMasterId(traderLicenseRequest.getTraderTypeMasterId());
             traderLicense.setFirstName(traderLicenseRequest.getFirstName());
