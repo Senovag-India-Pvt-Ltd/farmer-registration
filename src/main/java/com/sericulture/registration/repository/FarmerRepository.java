@@ -294,7 +294,7 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
     )
     Page<FarmerDTO> getByActiveOrderByFarmerIdAscForNonKAFarmers(@Param("isActive") boolean isActive, @Param("joinColumn") String joinColumn, @Param("searchText") String searchText, final Pageable pageable);
 
-    @Query("select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
+    @Query(value = "select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
             " farmer.farmerId, " +
             " farmer.farmerNumber, " +
             " farmer.fruitsId, " +
@@ -351,12 +351,24 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
             "on farmer.farmerId = farmerBankAccount.farmerId " +
             "left join UserMaster userMaster\n" +
             "on farmer.assignToInspectId = userMaster.userMasterId " +
-            "where farmer.active = :isActive and (farmer.isOtherStateFarmer = false or farmer.isOtherStateFarmer is null) and (farmer.fruitsId != '' and farmer.fruitsId is not null) and  " +
-            "((:joinColumn = 'farmer.farmerNumber' AND farmer.farmerNumber LIKE :searchText) OR " +
+            // Registered farmers = active farmers WITH a FRUITS ID: the same rule as the home page, the
+            // farmer count strip and the Farmer Wise Report, so the list total matches them. With no search
+            // text the LIKE filters are skipped (farmer_number LIKE '%%' dropped farmers without a farmer number).
+            "where farmer.active = :isActive and farmer.fruitsId is not null and trim(farmer.fruitsId) <> '' and " +
+            "(:searchText = '%%' OR " +
+            "(:joinColumn = 'farmer.farmerNumber' AND farmer.farmerNumber LIKE :searchText) OR " +
             "(:joinColumn = 'farmer.fruitsId' AND farmer.fruitsId LIKE :searchText) OR " +
-            "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR" +
+            "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR " +
             "(:joinColumn = 'farmerBankAccount.farmerBankAccountNumber' AND farmerBankAccount.farmerBankAccountNumber LIKE :searchText)) " +
-            "ORDER BY farmer.farmerNumber ASC"
+            "ORDER BY farmer.farmerNumber ASC",
+            countQuery = "select count(distinct farmer.farmerId) from Farmer farmer " +
+            "left join FarmerBankAccount farmerBankAccount on farmer.farmerId = farmerBankAccount.farmerId " +
+            "where farmer.active = :isActive and farmer.fruitsId is not null and trim(farmer.fruitsId) <> '' and " +
+            "(:searchText = '%%' OR " +
+            "(:joinColumn = 'farmer.farmerNumber' AND farmer.farmerNumber LIKE :searchText) OR " +
+            "(:joinColumn = 'farmer.fruitsId' AND farmer.fruitsId LIKE :searchText) OR " +
+            "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR " +
+            "(:joinColumn = 'farmerBankAccount.farmerBankAccountNumber' AND farmerBankAccount.farmerBankAccountNumber LIKE :searchText)) "
     )
     Page<FarmerDTO> getByActiveOrderByFarmerIdAscForKAFarmersWithFruitsId(@Param("isActive") boolean isActive, @Param("joinColumn") String joinColumn, @Param("searchText") String searchText, final Pageable pageable);
 
