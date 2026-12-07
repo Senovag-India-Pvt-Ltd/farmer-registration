@@ -43,23 +43,33 @@ public interface HomeStatsRepository extends JpaRepository<Farmer, Long> {
                        ON eur.external_unit_type_id = eut.external_unit_type_id
               WHERE eur.active = 1
                 AND UPPER(LTRIM(RTRIM(eut.external_unit_type_name))) = 'RCRC')            AS crc,
-            -- Beneficiary count = applications whose form has reached a real success state:
-            -- `PAYMENT SUCCESS` or `ACKNOWLEDGEMENT SUCCESS`. DBT PUSHED is in-flight, excluded.
-            (SELECT COUNT(*)
-               FROM sc_application_form af
-              WHERE af.active = 1
-                AND af.application_status IN ('PAYMENT SUCCESS IN DBT', 'ACKNOWLEDGEMENT SUCCESS')
+            -- Beneficiaries = applications actually PAID through DBT, read from the DBT payment records
+            -- (sc_application_transaction = PAYMENT SUCCESS IN DBT), the same source as the Power BI DBT
+            -- feed. The form status alone is not used: paid forms can still read DBT PUSHED, and
+            -- ACKNOWLEDGEMENT SUCCESS only means DBT accepted the file. Deleted applications excluded.
+            (SELECT COUNT(DISTINCT t.application_form_id)
+               FROM sc_application_transaction t
+               JOIN sc_application_form af ON af.sc_application_form_id = t.application_form_id AND af.active = 1
+              WHERE t.active = 1
+                AND t.application_status = 'PAYMENT SUCCESS IN DBT'
             )                                                                              AS beneficiaries,
-            -- Amount disbursed = sum(scheme_amount) over the same success cohort.
-            (SELECT COALESCE(SUM(CAST(af.scheme_amount AS DECIMAL(18,2))), 0)
-               FROM sc_application_form af
-              WHERE af.active = 1
-                AND af.application_status IN ('PAYMENT SUCCESS IN DBT', 'ACKNOWLEDGEMENT SUCCESS')
+            -- Amount disbursed = amount actually paid in those DBT payment records.
+            (SELECT COALESCE(SUM(CAST(t.sanction_amount AS DECIMAL(18,2))), 0)
+               FROM sc_application_transaction t
+               JOIN sc_application_form af ON af.sc_application_form_id = t.application_form_id AND af.active = 1
+              WHERE t.active = 1
+                AND t.application_status = 'PAYMENT SUCCESS IN DBT'
             )                                                                              AS disbursed_amount,
             -- Master-data counts are colocated in the same database, so we can fetch
             -- everything in one round-trip instead of a second cross-service call.
-            (SELECT COUNT(*) FROM farm_master       WHERE active = 1)                      AS farms,
-            (SELECT COUNT(*) FROM grainage_master   WHERE active = 1)                      AS grainages,
+            -- Government farms / grainages: test and dummy master rows (name containing "test", or "NA")
+            -- stay active for testing but are not counted.
+            (SELECT COUNT(*) FROM farm_master
+              WHERE active = 1 AND farm_name NOT LIKE '%test%'
+                AND UPPER(LTRIM(RTRIM(ISNULL(farm_name, '')))) NOT IN ('', 'NA', 'N/A'))        AS farms,
+            (SELECT COUNT(*) FROM grainage_master
+              WHERE active = 1 AND grainage_master_name NOT LIKE '%test%'
+                AND UPPER(LTRIM(RTRIM(ISNULL(grainage_master_name, '')))) NOT IN ('', 'NA', 'N/A')) AS grainages,
             (SELECT COUNT(*) FROM market_master     WHERE active = 1)                      AS markets,
             (SELECT COUNT(*) FROM sc_sub_scheme_details WHERE active = 1)                      AS schemes
     """)

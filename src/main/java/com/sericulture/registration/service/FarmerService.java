@@ -986,7 +986,7 @@ public class FarmerService {
 
             farmer1.setCasteId(Long.valueOf(((LinkedHashMap) responseWrapper.getContent()).get("id").toString()));
 
-            if (getFruitsResponse.getPhysicallyChallenged().equals("No")) {
+            if (getFruitsResponse.getPhysicallyChallenged() == null || getFruitsResponse.getPhysicallyChallenged().equals("No")) {
                 farmer1.setDifferentlyAbled(false);
             } else {
                 farmer1.setDifferentlyAbled(true);
@@ -1136,7 +1136,7 @@ public class FarmerService {
                     farmer1.setCasteId(0L);
                 }
 
-                if (getFruitsResponse.getPhysicallyChallenged().equals("No")) {
+                if (getFruitsResponse.getPhysicallyChallenged() == null || getFruitsResponse.getPhysicallyChallenged().equals("No")) {
                     farmer1.setDifferentlyAbled(false);
                 } else {
                     farmer1.setDifferentlyAbled(true);
@@ -1174,7 +1174,7 @@ public class FarmerService {
                                 log.info("Village code: " + getLandDetailsResponse.getVillageCode());
                                 Village village = villageRepository.findByHobliIdAndVillageCodeAndActive(hobli.getHobliId(), String.valueOf(getLandDetailsResponse.getVillageCode()), true);
                                 if (village == null) {
-                                    log.info("Village name: " + village.getVillageName() + ":hobliId:" + village.getHobliId() + ":districtId" + village.getDistrictId() + ":talukId:" + village.getTalukId() + ":villageId:" + village.getVillageId() + ":lgVillage:" + village.getLgVillage());
+                                    log.info("Village not found for hobliId:" + hobli.getHobliId() + ":hobliCode:" + getLandDetailsResponse.getHobliCode() + ":villageCode:" + getLandDetailsResponse.getVillageCode() + ":villageName:" + getLandDetailsResponse.getVillageName());
                                     farmerLandDetails.setVillageId(null);
                                     farmerLandDetails.setHobliId(null);
                                     farmerLandDetails.setTalukId(null);
@@ -1189,7 +1189,7 @@ public class FarmerService {
                                     log.info("VillageDTO1: - Village name: " + villageDTO1.getVillageName() + ":hobliId:" + villageDTO1.getHobliId() + ":districtId" + villageDTO1.getDistrictId() + ":talukId:" + villageDTO1.getTalukId() + ":villageId:" + villageDTO1.getVillageId());
 
                                     farmerLandDetails.setVillageId(villageDTO1.getVillageId());
-                                    if (villageDTO1.getHobliId().equals("") || villageDTO1.getHobliId() == null) {
+                                    if (villageDTO1.getHobliId() == null) {
                                         farmerLandDetails.setHobliId(0L);
                                     } else {
                                         farmerLandDetails.setHobliId(villageDTO1.getHobliId());
@@ -1398,7 +1398,7 @@ public class FarmerService {
                 farmer1.setCasteId(0L);
             }
 
-            if (getFruitsResponse.getPhysicallyChallenged().equals("No")) {
+            if (getFruitsResponse.getPhysicallyChallenged() == null || getFruitsResponse.getPhysicallyChallenged().equals("No")) {
                 farmer1.setDifferentlyAbled(false);
             } else {
                 farmer1.setDifferentlyAbled(true);
@@ -1450,7 +1450,7 @@ public class FarmerService {
                             } else {
                                 VillageDTO villageDTO1 = villageRepository.getByVillageIdAndActive(village.getVillageId(), true);
                                 farmerLandDetails.setVillageId(villageDTO1.getVillageId());
-                                if (villageDTO1.getHobliId().equals("") || villageDTO1.getHobliId() == null) {
+                                if (villageDTO1.getHobliId() == null) {
                                     farmerLandDetails.setHobliId(0L);
                                 } else {
                                     farmerLandDetails.setHobliId(villageDTO1.getHobliId());
