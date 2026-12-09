@@ -3,8 +3,11 @@ package com.sericulture.registration.controller;
 import com.sericulture.registration.model.ResponseWrapper;
 import com.sericulture.registration.model.api.farmerBankAccount.EditFarmerBankAccountRequest;
 import com.sericulture.registration.model.api.farmerBankAccount.FarmerBankAccountRequest;
+import com.sericulture.registration.model.api.farmerBankAccount.FarmerBankAccountHistoryResponse;
 import com.sericulture.registration.model.api.farmerBankAccount.FarmerBankAccountResponse;
+import com.sericulture.registration.service.FarmerBankAccountHistoryService;
 import com.sericulture.registration.service.FarmerBankAccountService;
+import com.sericulture.registration.service.HistoryJurisdictionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -29,6 +33,12 @@ public class FarmerBankAccountController {
 
     @Autowired
     FarmerBankAccountService farmerBankAccountService;
+
+    @Autowired
+    FarmerBankAccountHistoryService farmerBankAccountHistoryService;
+
+    @Autowired
+    HistoryJurisdictionService historyJurisdictionService;
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleValidationExceptions(MethodArgumentNotValidException ex) {
@@ -164,6 +174,27 @@ public class FarmerBankAccountController {
         rw.setContent(farmerBankAccountService.getByFarmerId(id));
         return ResponseEntity.ok(rw);
     }
+
+    @Operation(summary = "Farmer bank account change history",
+            description = "Read-only list of every add/edit of the farmer's bank account: who, when, old/new values and reason. Newest first.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Ok Response"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - the user's role is not allowed to view bank account history")
+    })
+    @GetMapping("/history/{farmerId}")
+    public ResponseEntity<?> getHistoryByFarmerId(@PathVariable final Long farmerId) {
+        ResponseWrapper rw = ResponseWrapper.createWrapper(List.class);
+        if (!farmerBankAccountHistoryService.canViewHistory() || !historyJurisdictionService.canViewFarmer(farmerId)) {
+            rw.setErrorCode(HttpStatus.FORBIDDEN.value());
+            rw.setErrorMessages(List.of("You are not authorised to view bank account history."));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(rw);
+        }
+        List<FarmerBankAccountHistoryResponse> history = farmerBankAccountHistoryService.getHistoryByFarmerId(farmerId);
+        rw.setContent(history);
+        rw.setTotalRecords((long) history.size());
+        return ResponseEntity.ok(rw);
+    }
+
     @PostMapping("/upload-photo")
     public ResponseEntity<ResponseWrapper> upload(@RequestParam("multipartFile") MultipartFile multipartFile,
                          @RequestParam("farmerBankAccountId") String farmerBankAccountId) throws Exception {

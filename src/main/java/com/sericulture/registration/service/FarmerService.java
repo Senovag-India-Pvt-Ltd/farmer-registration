@@ -84,8 +84,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class FarmerService {
 
-    @org.springframework.beans.factory.annotation.Autowired
-    FarmerChangeHistoryService farmerChangeHistoryService;
+    @jakarta.persistence.PersistenceContext
+    jakarta.persistence.EntityManager entityManager;
 
 
     @Autowired
@@ -651,9 +651,6 @@ public class FarmerService {
 
         Farmer farmer = farmerRepository.findByFarmerIdAndActiveIn(farmerRequest.getFarmerId(), Set.of(true, false));
         if (Objects.nonNull(farmer)) {
-            // Farmers registered through Seva Sindhu keep an audit of every change to their FRUITS-imported details.
-            java.util.Map<String, String> before = "SEVA_SINDHU".equals(farmer.getRegistrationSource())
-                    ? farmerChangeHistoryService.snapshot(farmer) : null;
             farmer.setFarmerNumber(farmerRequest.getFarmerNumber());
             farmer.setFruitsId(farmerRequest.getFruitsId());
             farmer.setFirstName(farmerRequest.getFirstName());
@@ -688,9 +685,6 @@ public class FarmerService {
 
             farmer.setActive(true);
             Farmer farmer1 = farmerRepository.save(farmer);
-            if (before != null) {
-                farmerChangeHistoryService.recordEdit(farmer1.getFarmerId(), before, farmerChangeHistoryService.snapshot(farmer1));
-            }
             farmerResponse = mapper.farmerEntityToObject(farmer1, FarmerResponse.class);
 
             if (farmerResponse.getFarmerId() > 0) {
@@ -1760,53 +1754,103 @@ public class FarmerService {
     private Long normalizeFilter(Long value) {
         return (value != null && value == 0) ? null : value;
     }
+    /**
+     * Farmer list pages (all / other state / with FRUITS ID / without FRUITS ID), paged and searchable.
+     * <p>
+     * Runs in two steps so the database does not join 7 lookup tables over every farmer:
+     * 1. pick this page's farmer IDs (and the total) from the farmer table, with only the one search
+     *    filter that was chosen (the bank account join is added only for a bank account search);
+     * 2. load the full list rows, with the lookup joins, for just those IDs.
+     * Response format is unchanged.
+     */
     public Map<String, Object> getPaginatedFarmerDetailsWithJoinWithFilters(final Pageable pageable, int type, String searchText, int joinColumnType) {
-        Page<FarmerDTO> page;
-
-        // Handle null or empty searchText
-        if (StringUtils.hasText(searchText)) {
-            searchText = "%" + searchText + "%";
-        } else {
-            searchText = "%%";
-        }
-
-        // Determine the join column based on joinColumnType
-        String joinColumn;
+        // Search column for the chosen option (same options as before)
+        String searchColumn;
         switch (joinColumnType) {
             case 0:
-                joinColumn = "farmer.farmerNumber";
+                searchColumn = "farmer.farmerNumber";
                 break;
             case 1:
-                joinColumn = "farmer.fruitsId";
+                searchColumn = "farmer.fruitsId";
                 break;
             case 2:
-                joinColumn = "farmer.mobileNumber";
+                searchColumn = "farmer.mobileNumber";
                 break;
             case 3:
-                joinColumn = "farmerBankAccount.farmerBankAccountNumber";
+                searchColumn = "farmerBankAccount.farmerBankAccountNumber";
                 break;
             default:
                 throw new IllegalArgumentException("Invalid joinColumnType: " + joinColumnType);
         }
+        boolean bankAccountSearch = joinColumnType == 3;
+        boolean hasSearchText = StringUtils.hasText(searchText);
+        String likeText = hasSearchText ? "%" + searchText.trim() + "%" : null;
 
-        // Handle different type values
+        // Which farmers each list shows (same conditions as before)
+        String listFilter;
+        boolean fruitsIdSearchAllowed;
         switch (type) {
             case 0:
-                page = farmerRepository.getByActiveOrderByFarmerIdAsc(true, joinColumn, searchText, pageable);
+                listFilter = "farmer.active = true";
+                fruitsIdSearchAllowed = true;
                 break;
             case 1:
-                page = farmerRepository.getByActiveOrderByFarmerIdAscForNonKAFarmers(true, joinColumn, searchText, pageable);
+                listFilter = "farmer.active = true and farmer.isOtherStateFarmer = true";
+                fruitsIdSearchAllowed = false;
                 break;
             case 2:
-                page = farmerRepository.getByActiveOrderByFarmerIdAscForKAFarmersWithFruitsId(true, joinColumn, searchText, pageable);
+                listFilter = "farmer.active = true and (farmer.isOtherStateFarmer = false or farmer.isOtherStateFarmer is null) " +
+                        "and (farmer.fruitsId != '' and farmer.fruitsId is not null)";
+                fruitsIdSearchAllowed = true;
                 break;
-            case 3: // Farmer without FRUITS ID list (was wrongly returning the with-FRUITS list)
+            case 3: // Farmer without FRUITS ID list
             default:
-                page = farmerRepository.getByActiveOrderByFarmerIdAscForKAFarmersWithoutFruitsId(true, joinColumn, searchText, pageable);
+                listFilter = "farmer.active = true and (farmer.isOtherStateFarmer = false or farmer.isOtherStateFarmer is null) " +
+                        "and (farmer.fruitsId = '' or farmer.fruitsId is null)";
+                fruitsIdSearchAllowed = false;
                 break;
         }
+        // These lists never offered FRUITS ID search; the old query returned no rows for it.
+        if (joinColumnType == 1 && !fruitsIdSearchAllowed) {
+            return convertDTOToMapResponse(Page.empty(pageable));
+        }
 
-        return convertDTOToMapResponse(page);
+        // Old query used "column LIKE '%%'" for an empty search, which means "column is not null".
+        String where = " where " + listFilter + " and " + searchColumn + (hasSearchText ? " like :searchText" : " is not null");
+        String from = "from Farmer farmer" +
+                (bankAccountSearch ? " join FarmerBankAccount farmerBankAccount on farmer.farmerId = farmerBankAccount.farmerId" : "");
+
+        // Step 1: total and this page's farmer IDs
+        jakarta.persistence.TypedQuery<Long> countQuery = entityManager.createQuery(
+                "select count(" + (bankAccountSearch ? "distinct " : "") + "farmer.farmerId) " + from + where, Long.class);
+        jakarta.persistence.TypedQuery<Object[]> idQuery = entityManager.createQuery(
+                "select farmer.farmerId, farmer.farmerNumber " + from + where +
+                        (bankAccountSearch ? " group by farmer.farmerId, farmer.farmerNumber" : "") +
+                        " order by farmer.farmerNumber asc", Object[].class);
+        if (hasSearchText) {
+            countQuery.setParameter("searchText", likeText);
+            idQuery.setParameter("searchText", likeText);
+        }
+        long total = countQuery.getSingleResult();
+        List<Long> farmerIds = idQuery
+                .setFirstResult((int) pageable.getOffset())
+                .setMaxResults(pageable.getPageSize())
+                .getResultList()
+                .stream()
+                .map(row -> ((Number) row[0]).longValue())
+                .collect(Collectors.toList());
+
+        // Step 2: full list rows for those farmers only
+        List<FarmerDTO> rows;
+        if (farmerIds.isEmpty()) {
+            rows = Collections.emptyList();
+        } else if (bankAccountSearch) {
+            rows = farmerRepository.getFarmerListDetailsByIdsAndBankAccount(farmerIds, likeText);
+        } else {
+            rows = farmerRepository.getFarmerListDetailsByIds(farmerIds);
+        }
+
+        return convertDTOToMapResponse(new org.springframework.data.domain.PageImpl<>(rows, pageable, total));
     }
 
     public ResponseEntity<?> kaFarmersWithoutFruitsIds(Long stateId, Long districtId, Long talukId, Long hobliId, Long casteId,

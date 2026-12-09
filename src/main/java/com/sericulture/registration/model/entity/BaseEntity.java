@@ -57,9 +57,12 @@ public class BaseEntity {
     public void prePersist() {
         if(active == null)
             active = true;
+        // A save without a logged-in user (scheduled job, integration callback) used to throw a
+        // NullPointerException here; record it as SYSTEM instead, same as master-data does.
         Principal principal = SecurityContextHolder.getContext().getAuthentication();
-        this.createdBy = principal.getName();
-        this.modifiedBy = principal.getName();
+        String name = principal != null ? principal.getName() : "SYSTEM";
+        this.createdBy = name;
+        this.modifiedBy = name;
     }
 
     @PreUpdate
@@ -67,6 +70,6 @@ public class BaseEntity {
         if(active == null)
             active = true;
         Principal principal = SecurityContextHolder.getContext().getAuthentication();
-        this.modifiedBy = principal.getName();
+        this.modifiedBy = principal != null ? principal.getName() : "SYSTEM";
     }
 }

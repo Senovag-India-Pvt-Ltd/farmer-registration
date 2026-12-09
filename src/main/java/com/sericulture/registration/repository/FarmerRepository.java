@@ -11,6 +11,7 @@ import org.springframework.data.repository.PagingAndSortingRepository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,6 +19,29 @@ import java.util.Set;
 
 @Repository
 public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Long> {
+
+    /*
+     * Count queries for the paginated farmer lists. Without these, Spring Data derives the count from the
+     * list query and repeats all 7 lookup joins over every farmer, which took minutes on ~1.3 lakh farmers.
+     * Only the bank account join is kept: the bank-account search filter needs it, and the list query
+     * returns one row per bank account, so the count must match that.
+     */
+    String FARMER_LIST_COUNT_FROM =
+            "select count(farmer) from Farmer farmer " +
+            "left join FarmerBankAccount farmerBankAccount on farmer.farmerId = farmerBankAccount.farmerId ";
+
+    String FARMER_LIST_SEARCH_FILTER =
+            "((:joinColumn = 'farmer.farmerNumber' AND farmer.farmerNumber LIKE :searchText) OR " +
+            "(:joinColumn = 'farmer.fruitsId' AND farmer.fruitsId LIKE :searchText) OR " +
+            "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR " +
+            "(:joinColumn = 'farmerBankAccount.farmerBankAccountNumber' AND farmerBankAccount.farmerBankAccountNumber LIKE :searchText))";
+
+    /** Same as FARMER_LIST_SEARCH_FILTER without the FRUITS ID option (other-state and without-FRUITS lists). */
+    String FARMER_LIST_SEARCH_FILTER_NO_FRUITS =
+            "((:joinColumn = 'farmer.farmerNumber' AND farmer.farmerNumber LIKE :searchText) OR " +
+            "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR " +
+            "(:joinColumn = 'farmerBankAccount.farmerBankAccountNumber' AND farmerBankAccount.farmerBankAccountNumber LIKE :searchText))";
+
     public List<Farmer> findByFarmerNumber(String farmerNumber);
 
     public List<Farmer> findByMobileNumber(String mobileNumber);
@@ -163,7 +187,7 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
     )
     Page<FarmerDTO> getByActiveOrderByFarmerIdAsc(@Param("isActive") boolean isActive, final Pageable pageable);
 
-    @Query("select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
+    @Query(value = "select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
             " farmer.farmerId, " +
             " farmer.farmerNumber, " +
             " farmer.fruitsId, " +
@@ -225,11 +249,13 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
             "(:joinColumn = 'farmer.fruitsId' AND farmer.fruitsId LIKE :searchText) OR " +
             "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR" +
             "(:joinColumn = 'farmerBankAccount.farmerBankAccountNumber' AND farmerBankAccount.farmerBankAccountNumber LIKE :searchText)) " +
-            "ORDER BY farmer.farmerNumber ASC"
+            "ORDER BY farmer.farmerNumber ASC",
+            countQuery = FARMER_LIST_COUNT_FROM +
+                    "where farmer.active = :isActive and " + FARMER_LIST_SEARCH_FILTER
     )
     Page<FarmerDTO> getByActiveOrderByFarmerIdAsc(@Param("isActive") boolean isActive, @Param("joinColumn") String joinColumn, @Param("searchText") String searchText, final Pageable pageable);
 
-    @Query("select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
+    @Query(value = "select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
             " farmer.farmerId, " +
             " farmer.farmerNumber, " +
             " farmer.fruitsId, " +
@@ -290,11 +316,13 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
             "((:joinColumn = 'farmer.farmerNumber' AND farmer.farmerNumber LIKE :searchText) OR " +
             "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR" +
             "(:joinColumn = 'farmerBankAccount.farmerBankAccountNumber' AND farmerBankAccount.farmerBankAccountNumber LIKE :searchText)) " +
-            "ORDER BY farmer.farmerNumber ASC"
+            "ORDER BY farmer.farmerNumber ASC",
+            countQuery = FARMER_LIST_COUNT_FROM +
+                    "where farmer.active = :isActive and farmer.isOtherStateFarmer = true and " + FARMER_LIST_SEARCH_FILTER_NO_FRUITS
     )
     Page<FarmerDTO> getByActiveOrderByFarmerIdAscForNonKAFarmers(@Param("isActive") boolean isActive, @Param("joinColumn") String joinColumn, @Param("searchText") String searchText, final Pageable pageable);
 
-    @Query("select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
+    @Query(value = "select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
             " farmer.farmerId, " +
             " farmer.farmerNumber, " +
             " farmer.fruitsId, " +
@@ -356,11 +384,43 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
             "(:joinColumn = 'farmer.fruitsId' AND farmer.fruitsId LIKE :searchText) OR " +
             "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR" +
             "(:joinColumn = 'farmerBankAccount.farmerBankAccountNumber' AND farmerBankAccount.farmerBankAccountNumber LIKE :searchText)) " +
-            "ORDER BY farmer.farmerNumber ASC"
+            "ORDER BY farmer.farmerNumber ASC",
+            countQuery = FARMER_LIST_COUNT_FROM +
+                    "where farmer.active = :isActive and (farmer.isOtherStateFarmer = false or farmer.isOtherStateFarmer is null) and (farmer.fruitsId != '' and farmer.fruitsId is not null) and " + FARMER_LIST_SEARCH_FILTER
     )
     Page<FarmerDTO> getByActiveOrderByFarmerIdAscForKAFarmersWithFruitsId(@Param("isActive") boolean isActive, @Param("joinColumn") String joinColumn, @Param("searchText") String searchText, final Pageable pageable);
 
-    @Query("select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
+    /*
+     * Farmer list, step 2: full list-row details (same fields as the list queries above) for one page of
+     * farmer IDs already chosen by FarmerService. The lookup joins run for those IDs only, not the whole table.
+     */
+    String FARMER_LIST_DETAILS_SELECT = "select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
+            " farmer.farmerId, farmer.farmerNumber, farmer.fruitsId, farmer.firstName, farmer.middleName, farmer.lastName, " +
+            " farmer.dob, farmer.genderId, farmer.casteId, farmer.tscMasterId, farmer.assignToInspectId, farmer.differentlyAbled, " +
+            " farmer.email, farmer.mobileNumber, farmer.epicNumber, farmer.rationCardNumber, farmer.totalLandHolding, " +
+            " farmer.passbookNumber, farmer.landCategoryId, farmer.educationId, farmer.representativeId, farmer.khazaneRecipientId, " +
+            " farmer.photoPath, farmer.farmerTypeId, farmer.minority, farmer.rdNumber, farmer.casteStatus, farmer.genderStatus, " +
+            " farmer.fatherNameKan, farmer.fatherName, farmer.nameKan, caste.title, landCategory.landCategoryName, " +
+            " farmerType.farmerTypeName, tscMaster.name, education.name, farmer.isOtherStateFarmer, " +
+            " farmerBankAccount.farmerBankAccountNumber, userMaster.username, farmer.aadhaarNumber) " +
+            "from Farmer farmer " +
+            "left join Caste caste on farmer.casteId = caste.casteId " +
+            "left join LandCategory landCategory on farmer.landCategoryId = landCategory.landCategoryId " +
+            "left join FarmerType farmerType on farmer.farmerTypeId = farmerType.farmerTypeId " +
+            "left join TscMaster tscMaster on farmer.tscMasterId = tscMaster.tscMasterId " +
+            "left join Education education on farmer.educationId = education.educationId " +
+            "left join FarmerBankAccount farmerBankAccount on farmer.farmerId = farmerBankAccount.farmerId " +
+            "left join UserMaster userMaster on farmer.assignToInspectId = userMaster.userMasterId ";
+
+    @Query(FARMER_LIST_DETAILS_SELECT + "where farmer.farmerId in :farmerIds order by farmer.farmerNumber asc")
+    List<FarmerDTO> getFarmerListDetailsByIds(@Param("farmerIds") Collection<Long> farmerIds);
+
+    /** Same as getFarmerListDetailsByIds, keeping only the bank account rows that match a bank-account search. */
+    @Query(FARMER_LIST_DETAILS_SELECT + "where farmer.farmerId in :farmerIds " +
+            "and farmerBankAccount.farmerBankAccountNumber like :searchText order by farmer.farmerNumber asc")
+    List<FarmerDTO> getFarmerListDetailsByIdsAndBankAccount(@Param("farmerIds") Collection<Long> farmerIds, @Param("searchText") String searchText);
+
+    @Query(value = "select new com.sericulture.registration.model.dto.farmer.FarmerDTO(" +
             " farmer.farmerId, " +
             " farmer.farmerNumber, " +
             " farmer.fruitsId, " +
@@ -421,7 +481,9 @@ public interface FarmerRepository extends PagingAndSortingRepository<Farmer, Lon
             "((:joinColumn = 'farmer.farmerNumber' AND farmer.farmerNumber LIKE :searchText) OR " +
             "(:joinColumn = 'farmer.mobileNumber' AND farmer.mobileNumber LIKE :searchText) OR" +
             "(:joinColumn = 'farmerBankAccount.farmerBankAccountNumber' AND farmerBankAccount.farmerBankAccountNumber LIKE :searchText)) " +
-            "ORDER BY farmer.farmerNumber ASC"
+            "ORDER BY farmer.farmerNumber ASC",
+            countQuery = FARMER_LIST_COUNT_FROM +
+                    "where farmer.active = :isActive and (farmer.isOtherStateFarmer = false or farmer.isOtherStateFarmer is NULL) and (farmer.fruitsId = '' or farmer.fruitsId is null) and " + FARMER_LIST_SEARCH_FILTER_NO_FRUITS
     )
     Page<FarmerDTO> getByActiveOrderByFarmerIdAscForKAFarmersWithoutFruitsId(@Param("isActive") boolean isActive, @Param("joinColumn") String joinColumn, @Param("searchText") String searchText, final Pageable pageable);
 

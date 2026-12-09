@@ -40,15 +40,12 @@ class SevaSindhuFarmerServiceTest {
     private FarmerService farmerService;
     @Mock
     private com.sericulture.registration.repository.ReelerRepository reelerRepository;
-    @Mock
-    private com.sericulture.registration.service.FarmerChangeHistoryService changeHistoryService;
 
     private SevaSindhuFarmerService service;
 
     @BeforeEach
     void setUp() {
         service = new SevaSindhuFarmerService(requestRepository, farmerRepository, reelerRepository, farmerService, 60);
-        service.farmerChangeHistoryService = changeHistoryService;
     }
 
     static SevaSindhuCitizenRequest request(String mobile, boolean assisted) {

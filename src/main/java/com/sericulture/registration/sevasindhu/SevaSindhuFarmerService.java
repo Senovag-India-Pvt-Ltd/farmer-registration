@@ -71,9 +71,6 @@ public class SevaSindhuFarmerService {
     private final FarmerService farmerService;
     private final long sessionIdleMinutes;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    com.sericulture.registration.service.FarmerChangeHistoryService farmerChangeHistoryService;
-
     public SevaSindhuFarmerService(SevaSindhuCitizenRequestRepository requestRepository,
                                    FarmerRepository farmerRepository,
                                    com.sericulture.registration.repository.ReelerRepository reelerRepository,
@@ -416,8 +413,7 @@ public class SevaSindhuFarmerService {
             throw new CitizenException(409, "REGISTRATION_REFUSED", friendlySaveError(reason));
         }
         Farmer created = farmerRepository.findByFarmerIdAndActive(saved.getFarmerId(), true);
-        // Keep the original FRUITS values so later manual corrections never lose them.
-        farmerChangeHistoryService.recordImport(created);
+        // The original FRUITS values are kept by FarmerAuditListener as the farmer's REGISTERED history entry.
         link(request, created);
         log.info("SevaOne request {}: farmer {} self-registered", request.getId(), saved.getFarmerId());
         CheckResponse response = registered(created, request);

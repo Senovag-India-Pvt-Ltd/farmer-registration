@@ -237,7 +237,11 @@ public class FarmerLandDetailsService {
             farmerLandDetails.setOwnerName(farmerLandDetailsRequest.getOwnerName());
             farmerLandDetails.setSurNoc(farmerLandDetails.getSurNoc());
             farmerLandDetails.setNameScore(farmerLandDetailsRequest.getNameScore());
-            farmerLandDetails.setOwnerNo(farmerLandDetails.getMainOwnerNo());
+            // Was setOwnerNo(farmerLandDetails.getMainOwnerNo()), which replaced the owner number with the main owner
+            // number on every edit. Keep the stored value unless the request sends one.
+            if (farmerLandDetailsRequest.getOwnerNo() != null) {
+                farmerLandDetails.setOwnerNo(farmerLandDetailsRequest.getOwnerNo());
+            }
             farmerLandDetails.setMainOwnerNo(farmerLandDetailsRequest.getMainOwnerNo());
             farmerLandDetails.setAcre(farmerLandDetailsRequest.getAcre());
             farmerLandDetails.setGunta(farmerLandDetailsRequest.getGunta());
